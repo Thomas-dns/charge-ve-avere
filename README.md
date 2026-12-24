@@ -49,13 +49,19 @@ Dimensions en CSV : `dim_date`, `dim_creneau`, `dim_usage`, `dim_departement`,
 - Pour une moyenne par jour, diviser par le nombre de lignes de `dim_date`, pas par
   le nombre de jours présents dans la table de faits.
 - `sessions_en_cours` ne s'additionne pas d'un créneau à l'autre.
+- `heure_fiable` est faux quand le fuseau horaire de la source est incertain (voir plus bas).
 - `creneau_debut_id` est le premier créneau de l'heure : l'analyser par `heure`.
 
 ## Règles de calcul
 
-- **Heures** : la source semble être en UTC (les branchements en entreprise se décalent
-  d'une heure au changement d'heure). Tout est converti en heure de Paris, outre-mer
-  compris. Au passage à l'heure d'hiver, les créneaux de 2 h à 3 h cumulent deux heures.
+- **Heures** : la source est en UTC (les horaires se décalent d'une heure à chaque
+  changement d'heure) et tout est converti en heure de Paris, outre-mer compris. Au passage
+  à l'heure d'hiver, les créneaux de 2 h à 3 h cumulent deux heures.
+- **Exception, résidentiel collectif** : d'après ses horaires, il est déjà en heure de Paris
+  jusqu'au 30 août 2025. La pipeline ne le décale donc pas d'octobre 2024 à août 2025. De mai
+  2023 à septembre 2024, les deux fuseaux sont mélangés : les lignes ont `heure_fiable` = faux
+  et sont à exclure des vues par heure. Pour annuler la correction, vider
+  `PERIODES_HEURE_PARIS` dans `config.py` et relancer `python -m avere_pipeline tables`.
 - **Doublons** : lignes de même début, fin (à la seconde), énergie, succès, usage et
   département, dont la durée diffère d'une minute au plus.
 - **Puissance** : l'énergie est répartie uniformément sur la durée de branchement. La
@@ -64,6 +70,9 @@ Dimensions en CSV : `dim_date`, `dim_creneau`, `dim_usage`, `dim_departement`,
 - **`fait_puissance`** : sessions réussies de 24 h au plus. `fait_sessions` les contient toutes.
 - **Fin de période** : les sessions encore en cours à la fin du dernier mois ne sont
   publiées que le mois suivant, donc les derniers jours sont légèrement sous-estimés.
+- **Rupture de juillet 2026** : des bornes, surtout rapides et ouvertes au public,
+  disparaissent de la source à partir du 1er juillet 2026. La baisse des volumes n'est pas
+  une tendance d'usage.
 - **Département vide** : code `ND`, « Non renseigné ».
 
 ## Contrôles

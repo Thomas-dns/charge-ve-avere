@@ -49,6 +49,17 @@ def test_heure_d_ete(lancer):
     assert q("SELECT creneau_id FROM FP") == [(40,)]
 
 
+def test_residentiel_deja_en_heure_de_paris_n_est_pas_decale(lancer, monkeypatch):
+    monkeypatch.setattr(config, "PERIODES_HEURE_PARIS", [("re_co", "2026-03-01", "2026-03-10")])
+    monkeypatch.setattr(config, "PERIODES_HEURE_INCERTAINE", [("re_co", "2026-03-20", "2026-04-01")])
+    h = ("08:00:00.000", "08:15:00.000", 15, 1000)
+    s = lambda jour, usage: ligne(f"2026-03-{jour} {h[0]}", f"2026-03-{jour} {h[1]}", *h[2:], usage=usage)
+    _, q = lancer([s("02", "re_co"), s("02", "en_pri"), s("12", "re_co"), s("22", "re_co")])
+    assert q("SELECT date_id, usage_id, creneau_id, heure_fiable FROM FP ORDER BY ALL") == [
+        (20260302, 2, 36, True), (20260302, 4, 32, True),   # 08:00 UTC = 09:00, ou 08:00 inchangé
+        (20260312, 4, 36, True), (20260322, 4, 36, False)]
+
+
 def test_apres_minuit_l_energie_va_au_bon_jour(lancer):
     _, q = lancer([ligne("2026-03-02 22:00:00.000", "2026-03-03 00:00:00.000", 120, 8000)])
     assert q("SELECT date_id, sum(energie_kwh)::DOUBLE FROM FP GROUP BY 1 ORDER BY 1") == [

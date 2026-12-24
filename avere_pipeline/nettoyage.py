@@ -40,6 +40,14 @@ def cas(colonne: str, niveaux: list[tuple], operateur: str) -> str:
     return f"(CASE {quand} ELSE {niveaux[-1][0]} END)::TINYINT"
 
 
+def dans_periodes(usage: str, instant: str, periodes: list[tuple]) -> str:
+    """Condition SQL : la ligne appartient à l'une des périodes (code usage, début, fin exclue)."""
+    ids = {code: i for i, code, _ in config.USAGES}
+    tests = [f"({usage} = {ids[u]} AND {instant} >= DATE '{a}' AND {instant} < DATE '{b}')"
+             for u, a, b in periodes]
+    return f"({' OR '.join(tests)})" if tests else "FALSE"
+
+
 def nettoyer_fichier(con: duckdb.DuckDBPyConnection, source: Path, cible: Path) -> dict:
     """Nettoie un mois et renvoie ses indicateurs de qualité."""
     with open(source, encoding="utf-8", newline="") as f:
@@ -50,21 +58,30 @@ def nettoyer_fichier(con: duckdb.DuckDBPyConnection, source: Path, cible: Path) 
     types = ", ".join(f"'{c}': '{t}'" for c, t in COLONNES.items())
     usages = " ".join(f"WHEN '{code}' THEN {i}" for i, code, _ in config.USAGES)
     paris = "timezone('Europe/Paris', timezone('UTC', {}))"
+    utc = "timezone('UTC', timezone('Europe/Paris', {}))"
+    local = dans_periodes("usage_id", "debut", config.PERIODES_HEURE_PARIS)
 
-    # Les horodatages source sont en UTC. Les durées sont calculées avant conversion,
-    # sinon elles seraient fausses d'une heure aux changements d'heure.
+    # Tout est ramené en UTC avant de calculer les durées, sinon elles seraient fausses
+    # d'une heure aux changements d'heure.
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE lignes AS
-        SELECT date_trunc('second', debut_session_timestamp) AS debut_utc,
-               date_trunc('second', fin_session_timestamp) AS fin_utc,
+        WITH brutes AS (
+            SELECT *, (CASE id_domaine_subvention {usages} END)::TINYINT AS usage_id,
+                   date_trunc('second', debut_session_timestamp) AS debut,
+                   date_trunc('second', fin_session_timestamp) AS fin
+            FROM read_csv('{source.as_posix()}', header=true, columns={{{types}}})
+        ), fuseau AS (
+            SELECT *, coalesce({local}, FALSE) AS en_heure_paris FROM brutes
+        )
+        SELECT CASE WHEN en_heure_paris THEN {utc.format('debut')} ELSE debut END AS debut_utc,
+               CASE WHEN en_heure_paris THEN {utc.format('fin')} ELSE fin END AS fin_utc,
                duree_min, energie_delivree_Wh AS energie_wh, succes_session AS succes,
-               (CASE id_domaine_subvention {usages} END)::TINYINT AS usage_id,
-               id_domaine_subvention AS usage_source,
+               usage_id, id_domaine_subvention AS usage_source,
                coalesce(insee_code_departement, 'ND') AS code_departement,
                coalesce(insee_nom_departement, 'Non renseigné') AS departement,
                coalesce(insee_code_region, 'ND') AS code_region,
                coalesce(insee_nom_region, 'Non renseigné') AS region
-        FROM read_csv('{source.as_posix()}', header=true, columns={{{types}}})
+        FROM fuseau
     """)
     inconnus = con.execute(
         "SELECT DISTINCT usage_source FROM lignes WHERE usage_id IS NULL").fetchall()

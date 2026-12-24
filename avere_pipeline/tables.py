@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import config
-from .nettoyage import connexion
+from .nettoyage import connexion, dans_periodes
 
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -62,11 +62,13 @@ def construire(rapport: list[dict]) -> None:
 def _fait_sessions(con, dossier: Path, pas: int) -> None:
     # creneau_debut_id = premier créneau de l'heure de début : la même dimension
     # créneau filtre ainsi les deux tables de faits.
+    incertaine = dans_periodes("usage_id", "debut_paris::DATE", config.PERIODES_HEURE_INCERTAINE)
     con.execute(f"""
         COPY (
             SELECT strftime(debut_paris, '%Y%m%d')::INTEGER AS date_id,
                    (hour(debut_paris) * {60 // pas})::SMALLINT AS creneau_debut_id,
                    usage_id, code_departement, gamme_id, succes, classe_duree_id,
+                   NOT {incertaine} AS heure_fiable,
                    count(*)::INTEGER AS nb_sessions,
                    round(sum(energie_wh) / 1000, 2)::DECIMAL(12, 2) AS energie_kwh,
                    round(sum(duree_s) / 60)::BIGINT AS duree_min
@@ -110,11 +112,13 @@ def _fait_puissance(con, dossier: Path, pas: int, debut: date, fin: date) -> flo
         SELECT p.*, h.paris FROM read_parquet('{(dossier / 'parts' / '*.parquet').as_posix()}') p
         JOIN h USING (c0)
     """)
+    incertaine = dans_periodes("usage_id", "paris::DATE", config.PERIODES_HEURE_INCERTAINE)
     con.execute(f"""
         COPY (
             SELECT strftime(paris, '%Y%m%d')::INTEGER AS date_id,
                    ((hour(paris) * 60 + minute(paris)) // {pas})::SMALLINT AS creneau_id,
                    usage_id, code_departement, gamme_id,
+                   NOT {incertaine} AS heure_fiable,
                    round(sum(kwh), 2)::DECIMAL(12, 2) AS energie_kwh,
                    sum(n)::INTEGER AS sessions_en_cours
             FROM creneaux WHERE paris::DATE <= DATE '{fin}'

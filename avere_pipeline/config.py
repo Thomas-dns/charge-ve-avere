@@ -48,6 +48,19 @@ USAGES = [
     (5, "po_lo", "Poids lourds"),
 ]
 
+# La source est en UTC, sauf ces périodes déjà en heure de Paris.
+# (code source de l'usage, premier jour inclus, dernier jour exclu, dates de la source)
+# Pour annuler la correction : vider la liste et relancer « python -m avere_pipeline tables ».
+PERIODES_HEURE_PARIS = [
+    ("re_co", "2024-10-01", "2025-08-31"),
+]
+
+# Périodes où UTC et heure de Paris sont mélangés sans moyen de les distinguer :
+# aucune correction, mais heure_fiable = faux dans les tables de faits.
+PERIODES_HEURE_INCERTAINE = [
+    ("re_co", "2023-05-01", "2024-10-01"),
+]
+
 # Seuil de signalement dans le rapport qualité (aucune ligne n'est retirée).
 PUISSANCE_SUSPECTE_KW = 400
 
